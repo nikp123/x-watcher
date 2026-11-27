@@ -468,8 +468,10 @@ static inline bool xWatcher_appendFile(
 	char *path = strdup(reference->path);
 
 	// the file MUST NOT contain slashed at the end
-	if(path[strlen(path)-1] == DIRBRK)
+	if(path[strlen(path)-1] == DIRBRK) {
+		free(path);
 		return false;
+	}
 
 	char *filename = NULL;
 
@@ -497,7 +499,7 @@ static inline bool xWatcher_appendFile(
 		}
 	}
 
-	// directory exists, check if an callback has been already added
+	// directory isn't known yet to the watcher, add it to the watcher's list
 	if(dir == NULL) {
 		struct directory new_dir;
 
@@ -519,6 +521,9 @@ static inline bool xWatcher_appendFile(
 		// add the directory to the masses
 		arr_add(watcher->directories, new_dir);
 
+		// the watcher now owns the path string
+		path = NULL;
+
 		// move the pointer to the newly added element
 		dir = &watcher->directories[arr_count(watcher->directories)-1];
 	}
@@ -532,6 +537,7 @@ static inline bool xWatcher_appendFile(
 	}
 
 	if(file != NULL) {
+		free(path);
 		return false; // file already exists, that's an ERROR
 	}
 
@@ -546,18 +552,16 @@ static inline bool xWatcher_appendFile(
 	// the the element
 	arr_add(dir->files, new_file);
 
-	// and move the pointer to the newly added element
-	file = &dir->files[arr_count(watcher->directories)-1];
-
 	// add the file watcher
 	#if defined(__linux__)
 		if(dir->inotify_watch_fd == -1) {
 			dir->inotify_watch_fd = inotify_add_watch(
 					watcher->inotify_fd,
-					path,
+					dir->path,
 					IN_ALL_EVENTS);
 			if(dir->inotify_watch_fd == -1) {
 				perror("inotify_watch_fd");
+				free(path);
 				return false;
 			}
 		}
@@ -589,6 +593,7 @@ static inline bool xWatcher_appendFile(
 			fprintf(stderr, "CreateFile failed: %s\n",
 					message);
 
+			free(path);
 			return false;
 		}
 
@@ -613,6 +618,7 @@ static inline bool xWatcher_appendFile(
 			fprintf(stderr, "CreateEvent failed: %s\n",
 					message);
 
+			free(path);
 			return false;
 		}
 
@@ -620,6 +626,7 @@ static inline bool xWatcher_appendFile(
 		dir->event_buffer = malloc(BUF_LEN);
 		if(dir->event_buffer == NULL) {
 			fprintf(stderr, "malloc failed at __FILE__:__LINE__!\n");
+			free(path);
 			return false;
 		}
 
@@ -649,11 +656,13 @@ static inline bool xWatcher_appendFile(
 			fprintf(stderr, "ReadDirectoryChangesW failed: %s\n",
 					message);
 
+			free(path);
 			return false;
 		}
 	#else
 		#error "Unsupported"
 	#endif
+	free(path);
 	return true;
 }
 
@@ -681,6 +690,7 @@ static inline bool xWatcher_appendDir(
 	if(dir) {
 		// ERROR, CALLBACK EXISTS
 		if(dir->callback_func) {
+			free(path);
 			return false;
 		}
 
@@ -706,6 +716,7 @@ static inline bool xWatcher_appendDir(
 					IN_ALL_EVENTS);
 			if(dir.inotify_watch_fd == -1) {
 				perror("inotify_watch_fd");
+				free(path);
 				return false;
 			}
 		#elif defined(__WIN32__)
@@ -736,6 +747,7 @@ static inline bool xWatcher_appendDir(
 				fprintf(stderr, "CreateFile failed: %s\n",
 						message);
 
+				free(path);
 				return false;
 			}
 
@@ -760,6 +772,7 @@ static inline bool xWatcher_appendDir(
 				fprintf(stderr, "CreateEvent failed: %s\n",
 						message);
 
+				free(path);
 				return false;
 			}
 
@@ -767,6 +780,7 @@ static inline bool xWatcher_appendDir(
 			dir.event_buffer = malloc(BUF_LEN);
 			if(dir.event_buffer == NULL) {
 				fprintf(stderr, "malloc failed at __FILE__:__LINE__!\n");
+				free(path);
 				return false;
 			}
 
@@ -796,6 +810,7 @@ static inline bool xWatcher_appendDir(
 				fprintf(stderr, "ReadDirectoryChangesW failed: %s\n",
 						message);
 
+				free(path);
 				return false;
 			}
 		#else
@@ -803,8 +818,12 @@ static inline bool xWatcher_appendDir(
 		#endif
 
 		arr_add(watcher->directories, dir);
+
+		// the watcher now owns the path string
+		path = NULL;
 	}
 
+	free(path);
 	return true;
 }
 
